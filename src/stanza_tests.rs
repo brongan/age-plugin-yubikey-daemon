@@ -6,7 +6,8 @@ use age_core::secrecy::ExposeSecret;
 
 use base64::prelude::{BASE64_STANDARD_NO_PAD, Engine};
 use p256::ecdh::EphemeralSecret;
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::{Generate as _, sec1::ToSec1Point};
+use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use sha2::{Digest, Sha256};
 
 // ── IdentityStub ────────────────────────────────────────────────────
@@ -42,9 +43,9 @@ fn stub_accept_extra_bytes() {
 // ── PivP256Stanza ───────────────────────────────────────────────────
 
 fn make_valid_stanza() -> (Stanza, p256::PublicKey) {
-    let sk = p256::SecretKey::random(&mut rand::thread_rng());
+    let sk = p256::SecretKey::generate_from_rng(&mut UnwrapErr(SysRng));
     let pk = sk.public_key();
-    let compressed = pk.to_encoded_point(true);
+    let compressed = pk.to_sec1_point(true);
     let tag = [0x01, 0x02, 0x03, 0x04];
     let stanza = Stanza {
         tag: "piv-p256".to_string(),
@@ -96,7 +97,7 @@ fn stanza_reject_wrong_body_length() {
 fn epk_decompression_produces_65_bytes() {
     let (stanza, _) = make_valid_stanza();
     let parsed = PivP256Stanza::from_stanza(&stanza).unwrap().unwrap();
-    let uncompressed = parsed.ephemeral_pubkey.to_encoded_point(false);
+    let uncompressed = parsed.ephemeral_pubkey.to_sec1_point(false);
     assert_eq!(uncompressed.len(), 65);
     assert_eq!(uncompressed.as_bytes()[0], 0x04);
 }
@@ -105,14 +106,14 @@ fn epk_decompression_produces_65_bytes() {
 
 #[test]
 fn kdf_wrap_then_unwrap_matches() {
-    let recipient_pk = p256::SecretKey::random(&mut rand::thread_rng()).public_key();
-    let recipient_compressed = recipient_pk.to_encoded_point(true);
+    let recipient_pk = p256::SecretKey::generate_from_rng(&mut UnwrapErr(SysRng)).public_key();
+    let recipient_compressed = recipient_pk.to_sec1_point(true);
     let file_key_bytes: [u8; FILE_KEY_BYTES] = [0x42; FILE_KEY_BYTES];
 
-    let esk = EphemeralSecret::random(&mut rand::thread_rng());
+    let esk = EphemeralSecret::generate_from_rng(&mut UnwrapErr(SysRng));
     let epk = esk.public_key();
     let shared_secret = esk.diffie_hellman(&recipient_pk);
-    let epk_compressed = epk.to_encoded_point(true);
+    let epk_compressed = epk.to_sec1_point(true);
 
     let tag_hash = Sha256::digest(recipient_compressed.as_bytes());
     let tag: [u8; 4] = tag_hash[..4].try_into().unwrap();
@@ -152,13 +153,13 @@ fn kdf_wrap_then_unwrap_matches() {
 
 #[test]
 fn kdf_wrong_shared_secret_fails() {
-    let recipient_pk = p256::SecretKey::random(&mut rand::thread_rng()).public_key();
-    let recipient_compressed = recipient_pk.to_encoded_point(true);
+    let recipient_pk = p256::SecretKey::generate_from_rng(&mut UnwrapErr(SysRng)).public_key();
+    let recipient_compressed = recipient_pk.to_sec1_point(true);
     let file_key_bytes: [u8; FILE_KEY_BYTES] = [0x42; FILE_KEY_BYTES];
 
-    let esk = EphemeralSecret::random(&mut rand::thread_rng());
+    let esk = EphemeralSecret::generate_from_rng(&mut UnwrapErr(SysRng));
     let shared_secret = esk.diffie_hellman(&recipient_pk);
-    let epk_compressed = esk.public_key().to_encoded_point(true);
+    let epk_compressed = esk.public_key().to_sec1_point(true);
     let tag_hash = Sha256::digest(recipient_compressed.as_bytes());
     let tag: [u8; 4] = tag_hash[..4].try_into().unwrap();
 
@@ -193,13 +194,13 @@ fn kdf_wrong_shared_secret_fails() {
 
 #[test]
 fn kdf_wrong_recipient_pk_fails() {
-    let recipient_pk = p256::SecretKey::random(&mut rand::thread_rng()).public_key();
-    let recipient_compressed = recipient_pk.to_encoded_point(true);
+    let recipient_pk = p256::SecretKey::generate_from_rng(&mut UnwrapErr(SysRng)).public_key();
+    let recipient_compressed = recipient_pk.to_sec1_point(true);
     let file_key_bytes: [u8; FILE_KEY_BYTES] = [0x42; FILE_KEY_BYTES];
 
-    let esk = EphemeralSecret::random(&mut rand::thread_rng());
+    let esk = EphemeralSecret::generate_from_rng(&mut UnwrapErr(SysRng));
     let shared_secret = esk.diffie_hellman(&recipient_pk);
-    let epk_compressed = esk.public_key().to_encoded_point(true);
+    let epk_compressed = esk.public_key().to_sec1_point(true);
     let tag_hash = Sha256::digest(recipient_compressed.as_bytes());
     let tag: [u8; 4] = tag_hash[..4].try_into().unwrap();
 
@@ -226,6 +227,6 @@ fn kdf_wrong_recipient_pk_fails() {
     let parsed = PivP256Stanza::from_stanza(&stanza).unwrap().unwrap();
     let mut ss = [0u8; 32];
     ss.copy_from_slice(shared_secret.raw_secret_bytes().as_slice());
-    let wrong_pk = p256::SecretKey::random(&mut rand::thread_rng()).public_key();
+    let wrong_pk = p256::SecretKey::generate_from_rng(&mut UnwrapErr(SysRng)).public_key();
     assert!(parsed.derive_file_key(&ss, &wrong_pk).is_err());
 }

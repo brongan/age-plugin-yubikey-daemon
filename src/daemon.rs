@@ -12,7 +12,7 @@ use crate::signing::{self, SigningAgent};
 use futures::StreamExt;
 use log::{error, info, warn};
 use notify_rust::{Notification, Timeout};
-use p256::elliptic_curve::sec1::ToEncodedPoint;
+use p256::elliptic_curve::sec1::ToSec1Point;
 use p256::pkcs8::AssociatedOid;
 use p256::{NistP256, PublicKey};
 use pinentry::PassphraseInput;
@@ -20,6 +20,7 @@ use rsa::traits::PublicKeyParts;
 use secrecy::ExposeSecret;
 use sha2::{Digest, Sha256};
 use signature::{SignatureEncoding, Signer as _};
+use ssh_key::Mpint;
 use ssh_key::public::KeyData;
 use tarpc::server::Channel;
 use tokio::signal::unix::{SignalKind, signal};
@@ -300,7 +301,7 @@ fn handle_ecdh(
     let slot_id = RetiredSlotId::try_from(slot).map_err(|_| EcdhError::InvalidSlot(slot))?;
     let recipient_pubkey = read_slot_pubkey(&mut session.yubikey, slot_id, slot, tag)?;
 
-    let epk_uncompressed = ephemeral_pubkey.to_encoded_point(false);
+    let epk_uncompressed = ephemeral_pubkey.to_sec1_point(false);
     let raw_secret = match decrypt_data(
         &mut session.yubikey,
         epk_uncompressed.as_bytes(),
@@ -331,13 +332,15 @@ fn handle_slot_key(session: &mut Session, slot: SlotId) -> Result<KeyData, SignE
     let slot = u8::from(slot);
     let key = rsa::RsaPublicKey::try_from(cert.subject_pki())
         .map_err(|source| SignError::CertNotRsa { slot, source })?;
-    let bits = key.n().bits();
+    let bits = key.n().bit_width() as usize;
     if bits != 2048 {
         return Err(SignError::CertKeySize { slot, bits });
     }
-    ssh_key::public::RsaPublicKey::try_from(&key)
-        .map(KeyData::Rsa)
-        .map_err(|source| SignError::SshKey { slot, source })
+    let e = Mpint::from_positive_bytes(&key.e().to_be_bytes())
+        .map_err(|source| SignError::SshKey { slot, source })?;
+    let n = Mpint::from_positive_bytes(&key.n().to_be_bytes())
+        .map_err(|source| SignError::SshKey { slot, source })?;
+    Ok(KeyData::Rsa(ssh_key::public::RsaPublicKey { e, n }))
 }
 
 /// Sign `message` with the RSA 2048 key in `slot` using PKCS#1 v1.5 and
@@ -549,7 +552,7 @@ fn read_slot_pubkey(
     }
     let pk = PublicKey::try_from(spki)
         .map_err(|source| DecryptError::CertInvalidKey { slot, source })?;
-    let hash = Sha256::digest(pk.to_encoded_point(true).as_bytes());
+    let hash = Sha256::digest(pk.to_sec1_point(true).as_bytes());
     let computed_tag: [u8; TAG_BYTES] = hash[..TAG_BYTES].try_into().unwrap();
 
     if computed_tag != expected_tag {

@@ -11,18 +11,18 @@ categories = ["cryptography", "command-line-utilities"]
 
 [dependencies]
 # age ecosystem
-age-core = "0.11"
-age-plugin = "0.6"
-base64 = "0.22"
+age-core = "0.13"
+age-plugin = "0.8"
+base64 = "0.23"
 
 # YubiKey PIV
-yubikey = { version = "0.8.0", features = ["untested"] }
+yubikey = "=0.9.0-rc.0"
 
 # Crypto
-p256 = { version = "0.13", features = ["ecdh", "pkcs8", "serde"] }
-rsa = "0.9"
-signature = { version = "2.2", features = ["std"] }
-sha2 = "0.10"
+p256 = { version = "0.14", features = ["ecdh", "pkcs8", "serde"] }
+rsa = "=0.10.0-rc.19"
+signature = "3"
+sha2 = "0.11"
 zeroize = "1"
 zerocopy = { version = "0.8", features = ["derive"] }
 
@@ -33,7 +33,7 @@ futures = "0.3"
 
 # Signing over the ssh-agent protocol
 ssh-agent-lib = "0.6"
-ssh-key = { version = "0.6", features = ["rsa"] }
+ssh-key = "0.6"
 async-trait = "0.1"
 pinentry = "0.8"
 secrecy = "0.10"
@@ -45,12 +45,12 @@ listenfd = "1.0"
 log = "0.4"
 thiserror = "2.0"
 env_logger = "0.11"
-bech32 = "0.11"
+bech32 = "0.12"
 xdg = "3"
 tokio = { version = "1", features = ["rt", "net", "macros", "signal", "io-util", "sync", "time"] }
 notify-rust = "4.18.2"
 
 [dev-dependencies]
-rand = "0.8"
+rand = "0.10"
 tokio-util = { version = "0.7", features = ["codec"] }
 

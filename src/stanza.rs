@@ -6,10 +6,10 @@
 
 use age_core::format::{FILE_KEY_BYTES, FileKey, Stanza};
 use age_core::primitives::{aead_decrypt, hkdf};
-use age_core::secrecy::zeroize::Zeroize;
+use age_core::secrecy::ExposeSecret;
 use base64::prelude::{BASE64_STANDARD_NO_PAD, Engine};
 use p256::PublicKey;
-use p256::elliptic_curve::sec1::{FromEncodedPoint, ToEncodedPoint};
+use p256::elliptic_curve::sec1::ToSec1Point;
 use zerocopy::{FromBytes, Immutable, KnownLayout, Unaligned, little_endian::U32};
 
 use crate::protocol::TAG_BYTES;
@@ -78,9 +78,7 @@ impl PivP256Stanza {
                 .as_slice()
                 .try_into()
                 .ok()?;
-            let encoded = p256::EncodedPoint::from_bytes(epk_bytes).ok()?;
-            let ephemeral_pubkey =
-                Option::<PublicKey>::from(PublicKey::from_encoded_point(&encoded))?;
+            let ephemeral_pubkey = PublicKey::from_sec1_bytes(&epk_bytes).ok()?;
 
             let encrypted_file_key: [u8; ENCRYPTED_FILE_KEY_BYTES] = s.body[..].try_into().ok()?;
 
@@ -105,8 +103,8 @@ impl PivP256Stanza {
         shared_secret: &[u8; 32],
         recipient_pubkey: &PublicKey,
     ) -> Result<FileKey, ()> {
-        let epk_compressed = self.ephemeral_pubkey.to_encoded_point(true);
-        let recipient_compressed = recipient_pubkey.to_encoded_point(true);
+        let epk_compressed = self.ephemeral_pubkey.to_sec1_point(true);
+        let recipient_compressed = recipient_pubkey.to_sec1_point(true);
 
         let mut salt = Vec::with_capacity(
             epk_compressed.as_bytes().len() + recipient_compressed.as_bytes().len(),
@@ -118,10 +116,9 @@ impl PivP256Stanza {
 
         aead_decrypt(&enc_key, FILE_KEY_BYTES, &self.encrypted_file_key)
             .map_err(|_| ())
-            .map(|mut pt| {
+            .map(|pt| {
                 FileKey::init_with_mut(|file_key| {
-                    file_key.copy_from_slice(&pt);
-                    pt.zeroize();
+                    file_key.copy_from_slice(pt.expose_secret());
                 })
             })
     }
