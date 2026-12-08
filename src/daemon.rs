@@ -76,11 +76,11 @@ impl Session {
         })
     }
 
-    /// Verify `pin` on the card and mark this session as verified.
     fn verify_pin(&mut self, pin: &Zeroizing<String>) -> Result<(), PinError> {
-        self.yubikey.verify_pin(pin.as_bytes())?;
+        let result = self.yubikey.verify_pin(pin.as_bytes());
+        self.pin_verified = result.is_ok();
+        result?;
         info!("PIN verified successfully");
-        self.pin_verified = true;
         Ok(())
     }
 }
