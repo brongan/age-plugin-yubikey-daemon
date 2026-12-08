@@ -5,6 +5,7 @@ use std::sync::mpsc::{self as std_mpsc, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
+use crate::card::{PinError, is_session_fatal};
 use crate::protocol::{
     self, EcdhError, EcdhResponse, EcdhResult, ProbeKeyResult, TAG_BYTES, YubikeyAgent,
 };
@@ -47,11 +48,6 @@ fn open_first_yubikey() -> yubikey::Result<Option<YubiKey>> {
         .transpose()
 }
 
-/// Heuristic to determine if the yubikey needs to be reconnected.
-fn is_session_fatal(err: &yubikey::Error) -> bool {
-    matches!(err, yubikey::Error::PcscError { .. })
-}
-
 struct Session {
     yubikey: YubiKey,
     pin_verified: bool,
@@ -82,36 +78,6 @@ impl Session {
         result?;
         info!("PIN verified successfully");
         Ok(())
-    }
-}
-
-/// PIN verification errors.
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
-pub(crate) enum PinError {
-    #[error("YubiKey disconnected: {0}")]
-    Disconnected(#[source] yubikey::Error),
-    #[error("wrong PIN ({tries} tries remaining)")]
-    Wrong { tries: u8 },
-    #[error("PIN is locked")]
-    Locked,
-    #[error("could not verify PIN: {0}")]
-    Rejected(#[source] yubikey::Error),
-}
-
-impl PinError {
-    fn is_disconnected(&self) -> bool {
-        matches!(self, PinError::Disconnected(_))
-    }
-}
-
-impl From<yubikey::Error> for PinError {
-    fn from(e: yubikey::Error) -> Self {
-        match e {
-            e if is_session_fatal(&e) => PinError::Disconnected(e),
-            yubikey::Error::WrongPin { tries } => PinError::Wrong { tries },
-            yubikey::Error::PinLocked => PinError::Locked,
-            e => PinError::Rejected(e),
-        }
     }
 }
 
