@@ -78,15 +78,8 @@ impl Session {
 
     /// Verify `pin` on the card and mark this session as verified.
     fn verify_pin(&mut self, pin: &Zeroizing<String>) -> Result<(), PinError> {
-        match self.yubikey.verify_pin(pin.as_bytes()) {
-            Ok(()) => {
-                info!("PIN verified successfully");
-            }
-            Err(e) if is_session_fatal(&e) => return Err(PinError::Disconnected(e)),
-            Err(yubikey::Error::WrongPin { tries }) => return Err(PinError::Wrong { tries }),
-            Err(yubikey::Error::PinLocked) => return Err(PinError::Locked),
-            Err(e) => return Err(PinError::Rejected(e)),
-        }
+        self.yubikey.verify_pin(pin.as_bytes())?;
+        info!("PIN verified successfully");
         self.pin_verified = true;
         Ok(())
     }
@@ -108,6 +101,17 @@ pub(crate) enum PinError {
 impl PinError {
     fn is_disconnected(&self) -> bool {
         matches!(self, PinError::Disconnected(_))
+    }
+}
+
+impl From<yubikey::Error> for PinError {
+    fn from(e: yubikey::Error) -> Self {
+        match e {
+            e if is_session_fatal(&e) => PinError::Disconnected(e),
+            yubikey::Error::WrongPin { tries } => PinError::Wrong { tries },
+            yubikey::Error::PinLocked => PinError::Locked,
+            e => PinError::Rejected(e),
+        }
     }
 }
 
