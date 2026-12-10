@@ -40,12 +40,12 @@ use yubikey::piv::SlotId;
 use yubikey::piv::decrypt_data;
 use zeroize::Zeroizing;
 
-fn open_first_yubikey() -> yubikey::Result<Option<YubiKey>> {
-    Context::open()?
+fn open_first_yubikey() -> Result<YubiKey, OpenError> {
+    Ok(Context::open()?
         .iter()?
         .next()
-        .map(|r| r.open())
-        .transpose()
+        .ok_or(OpenError::NotFound)?
+        .open()?)
 }
 
 struct Session {
@@ -64,7 +64,7 @@ enum OpenError {
 
 impl Session {
     fn new() -> Result<Self, OpenError> {
-        let yubikey = open_first_yubikey()?.ok_or(OpenError::NotFound)?;
+        let yubikey = open_first_yubikey()?;
         info!("Connected to YubiKey with serial: {}", yubikey.serial());
         Ok(Self {
             pin_verified: false,
