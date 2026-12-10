@@ -1,7 +1,29 @@
 //! Types and helpers for YubiKey PIV card access.
 
 use yubikey::piv::SlotId;
-use yubikey::{Certificate, YubiKey};
+use yubikey::{Certificate, Context, YubiKey};
+
+/// Errors from opening the YubiKey.
+#[derive(Debug, thiserror::Error)]
+pub enum OpenError {
+    #[error("no YubiKey is connected")]
+    NotFound,
+    #[error("could not open the YubiKey: {0}")]
+    Open(#[from] yubikey::Error),
+}
+
+/// Open the first YubiKey returned by PC/SC enumeration.
+///
+/// # Errors
+/// Returns [`OpenError::NotFound`] if enumeration finds no YubiKey, or
+/// [`OpenError::Open`] if enumeration or opening fails.
+pub fn open_first_yubikey() -> Result<YubiKey, OpenError> {
+    Ok(Context::open()?
+        .iter()?
+        .next()
+        .ok_or(OpenError::NotFound)?
+        .open()?)
+}
 
 /// Heuristic to determine if the yubikey needs to be reconnected.
 pub fn is_session_fatal(err: &yubikey::Error) -> bool {

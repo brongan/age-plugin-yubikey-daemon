@@ -5,7 +5,9 @@ use std::sync::mpsc::{self as std_mpsc, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use crate::card::{CertReadError, PinError, is_session_fatal, read_cert};
+use crate::card::{
+    CertReadError, OpenError, PinError, is_session_fatal, open_first_yubikey, read_cert,
+};
 use crate::protocol::{
     self, EcdhError, EcdhResponse, EcdhResult, ProbeKeyResult, TAG_BYTES, YubikeyAgent,
 };
@@ -29,7 +31,6 @@ use tokio::sync::mpsc::Receiver;
 use tokio::sync::{mpsc, oneshot};
 use tokio_serde::formats::Bincode;
 use yubikey::Certificate;
-use yubikey::Context;
 use yubikey::PinPolicy;
 use yubikey::YubiKey;
 use yubikey::certificate::yubikey_signer::{Rsa2048, Signer, YubiRsa};
@@ -40,26 +41,9 @@ use yubikey::piv::SlotId;
 use yubikey::piv::decrypt_data;
 use zeroize::Zeroizing;
 
-fn open_first_yubikey() -> Result<YubiKey, OpenError> {
-    Ok(Context::open()?
-        .iter()?
-        .next()
-        .ok_or(OpenError::NotFound)?
-        .open()?)
-}
-
 struct Session {
     yubikey: YubiKey,
     pin_verified: bool,
-}
-
-/// Errors from opening the YubiKey.
-#[derive(Debug, thiserror::Error)]
-enum OpenError {
-    #[error("no YubiKey is connected")]
-    NotFound,
-    #[error("could not open the YubiKey: {0}")]
-    Open(#[from] yubikey::Error),
 }
 
 impl Session {
