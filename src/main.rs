@@ -16,7 +16,7 @@ use std::path::PathBuf;
 use listenfd::ListenFd;
 use log::error;
 
-use age_plugin_yubikey_daemon::daemon;
+use age_plugin_yubikey_daemon::session;
 use age_plugin_yubikey_daemon::socket;
 use log::info;
 use tokio::net::UnixListener;
@@ -42,7 +42,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let mut fds = ListenFd::from_env();
                 let listener = listen(&mut fds, 0, socket::create)?;
                 let signing_listener = listen(&mut fds, 1, socket::create_signing)?;
-                daemon::run(listener, signing_listener, sign_slots).await
+                session::run(listener, signing_listener, sign_slots).await
             });
             // The YubiKey worker can wait for pinentry or a touch. Do not wait for it at exit.
             runtime.shutdown_background();

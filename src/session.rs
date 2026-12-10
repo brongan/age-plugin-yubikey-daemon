@@ -753,5 +753,5 @@ pub async fn run(
 }
 
 #[cfg(test)]
-#[path = "daemon_tests.rs"]
+#[path = "session_tests.rs"]
 mod tests;

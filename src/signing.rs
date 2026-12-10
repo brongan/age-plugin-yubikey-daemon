@@ -16,7 +16,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{mpsc, oneshot};
 use yubikey::piv::SlotId;
 
-use crate::daemon::{SignError, WorkerRequest};
+use crate::session::{SignError, WorkerRequest};
 
 /// A Unix listener that logs `accept()` errors and tries again after one
 /// second. The delay prevents a busy loop while the error continues.
