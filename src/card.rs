@@ -1,8 +1,39 @@
 //! Types and helpers for YubiKey PIV card access.
 
+use yubikey::piv::SlotId;
+use yubikey::{Certificate, YubiKey};
+
 /// Heuristic to determine if the yubikey needs to be reconnected.
 pub fn is_session_fatal(err: &yubikey::Error) -> bool {
     matches!(err, yubikey::Error::PcscError { .. })
+}
+
+/// Error from reading a PIV slot certificate.
+#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[error("could not read certificate from slot 0x{slot:02x}: {source}")]
+pub struct CertReadError {
+    /// PIV slot identifier byte that failed the certificate read.
+    pub slot: u8,
+    /// Underlying YubiKey card error.
+    pub source: yubikey::Error,
+}
+
+impl CertReadError {
+    /// Return `true` when this error means the PC/SC connection is lost.
+    pub fn is_disconnected(&self) -> bool {
+        is_session_fatal(&self.source)
+    }
+}
+
+/// Read the certificate stored in `slot`.
+///
+/// # Errors
+/// Returns [`CertReadError`] if the card command fails.
+pub fn read_cert(yubikey: &mut YubiKey, slot: SlotId) -> Result<Certificate, CertReadError> {
+    Certificate::read(yubikey, slot).map_err(|source| CertReadError {
+        slot: slot.into(),
+        source,
+    })
 }
 
 /// PIN verification errors.

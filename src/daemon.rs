@@ -5,7 +5,7 @@ use std::sync::mpsc::{self as std_mpsc, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
-use crate::card::{PinError, is_session_fatal};
+use crate::card::{CertReadError, PinError, is_session_fatal, read_cert};
 use crate::protocol::{
     self, EcdhError, EcdhResponse, EcdhResult, ProbeKeyResult, TAG_BYTES, YubikeyAgent,
 };
@@ -92,6 +92,16 @@ impl From<PinError> for EcdhError {
     }
 }
 
+impl From<CertReadError> for EcdhError {
+    fn from(e: CertReadError) -> Self {
+        if e.is_disconnected() {
+            EcdhError::Disconnected
+        } else {
+            EcdhError::CertRead(e.slot)
+        }
+    }
+}
+
 /// Errors from probing keys and ECDH. They keep causes that the wire error
 /// cannot carry. The RPC handler logs them and sends the wire error.
 #[derive(Debug, thiserror::Error)]
@@ -102,12 +112,8 @@ pub(crate) enum DecryptError {
     Pin(#[from] PinError),
     #[error("YubiKey disconnected: {0}")]
     Disconnected(#[source] yubikey::Error),
-    #[error("could not read certificate from slot 0x{slot:02x}: {source}")]
-    CertRead {
-        slot: u8,
-        #[source]
-        source: yubikey::Error,
-    },
+    #[error(transparent)]
+    CertRead(#[from] CertReadError),
     #[error("certificate in slot 0x{slot:02x} has an invalid P-256 key: {source}")]
     CertInvalidKey {
         slot: u8,
@@ -127,6 +133,7 @@ impl DecryptError {
         match self {
             DecryptError::Disconnected(_) => true,
             DecryptError::Pin(e) => e.is_disconnected(),
+            DecryptError::CertRead(e) => e.is_disconnected(),
             _ => false,
         }
     }
@@ -138,7 +145,7 @@ impl From<DecryptError> for EcdhError {
             DecryptError::Wire(e) => e,
             DecryptError::Pin(e) => e.into(),
             DecryptError::Disconnected(_) => EcdhError::Disconnected,
-            DecryptError::CertRead { slot, .. } => EcdhError::CertRead(slot),
+            DecryptError::CertRead(e) => e.into(),
             DecryptError::CertInvalidKey { slot, .. } => EcdhError::CertInvalidKey(slot),
             DecryptError::EcdhFailed { slot, .. } => EcdhError::EcdhFailed(slot),
         }
@@ -165,12 +172,8 @@ pub(crate) enum SignError {
     Disconnected(#[source] yubikey::Error),
     #[error("YubiKey worker stopped")]
     WorkerExited,
-    #[error("could not read certificate from slot 0x{slot:02x}: {source}")]
-    CertRead {
-        slot: u8,
-        #[source]
-        source: yubikey::Error,
-    },
+    #[error(transparent)]
+    CertRead(#[from] CertReadError),
     #[error("certificate in slot 0x{slot:02x} does not contain an RSA key: {source}")]
     CertNotRsa {
         slot: u8,
@@ -221,6 +224,7 @@ impl SignError {
     fn is_disconnected(&self) -> bool {
         match self {
             SignError::Disconnected(_) => true,
+            SignError::CertRead(e) => e.is_disconnected(),
             SignError::Pin(e) => e.is_disconnected(),
             _ => false,
         }
@@ -491,17 +495,6 @@ fn prompt_and_verify_pin(session: &mut Session, slot: u8) -> Result<(), SignErro
     }
 }
 
-fn read_cert(yubikey: &mut YubiKey, slot: SlotId) -> Result<Certificate, SignError> {
-    match Certificate::read(yubikey, slot) {
-        Ok(c) => Ok(c),
-        Err(e) if is_session_fatal(&e) => Err(SignError::Disconnected(e)),
-        Err(source) => Err(SignError::CertRead {
-            slot: slot.into(),
-            source,
-        }),
-    }
-}
-
 /// Read the P-256 public key from a PIV slot's certificate and verify its
 /// tag (first 4 bytes of SHA-256 of the compressed point).
 fn read_slot_pubkey(
@@ -510,11 +503,7 @@ fn read_slot_pubkey(
     slot: u8,
     expected_tag: [u8; TAG_BYTES],
 ) -> Result<PublicKey, DecryptError> {
-    let cert = match Certificate::read(yubikey, SlotId::Retired(slot_id)) {
-        Ok(c) => c,
-        Err(e) if is_session_fatal(&e) => return Err(DecryptError::Disconnected(e)),
-        Err(source) => return Err(DecryptError::CertRead { slot, source }),
-    };
+    let cert = read_cert(yubikey, SlotId::Retired(slot_id))?;
 
     let spki = cert.subject_pki();
     if spki.algorithm.parameters_oid().ok() != Some(NistP256::OID) {

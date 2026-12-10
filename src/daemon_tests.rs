@@ -57,3 +57,33 @@ fn explicit_policy_is_unchanged() {
         PinPolicy::Never
     );
 }
+
+fn cert_read_error(source: yubikey::Error) -> CertReadError {
+    CertReadError { slot: 0x82, source }
+}
+
+const PCSC_ERROR: yubikey::Error = yubikey::Error::PcscError { inner: None };
+
+#[test]
+fn lost_connection_maps_to_disconnected_rpc_error() {
+    assert_eq!(
+        EcdhError::from(cert_read_error(PCSC_ERROR)),
+        EcdhError::Disconnected
+    );
+}
+
+#[test]
+fn refused_cert_read_maps_to_its_rpc_error() {
+    assert_eq!(
+        EcdhError::from(cert_read_error(yubikey::Error::NotFound)),
+        EcdhError::CertRead(0x82)
+    );
+}
+
+#[test]
+fn lost_connection_in_cert_read_marks_decrypt_and_sign_disconnected() {
+    assert!(DecryptError::from(cert_read_error(PCSC_ERROR)).is_disconnected());
+    assert!(SignError::from(cert_read_error(PCSC_ERROR)).is_disconnected());
+    assert!(!DecryptError::from(cert_read_error(yubikey::Error::NotFound)).is_disconnected());
+    assert!(!SignError::from(cert_read_error(yubikey::Error::NotFound)).is_disconnected());
+}
